@@ -10,6 +10,7 @@ using RemoteBuddy.App.Services;
 using RemoteBuddy.Core.Bluetooth;
 using RemoteBuddy.Core.Config;
 using RemoteBuddy.Core.Diagnostics;
+using RemoteBuddy.Core.Input;
 using RemoteBuddy.Core.InputTools;
 using RemoteBuddy.Core.Integrations;
 using RemoteBuddy.Core.Localization;
@@ -622,6 +623,20 @@ public partial class EnvironmentViewModel : ObservableObject
 {
     public UsbKeyboardDriverViewModel? UsbKeyboardDriver { get; init; }
 
+    internal IConsumerControlDeviceService? ConsumerControlService { get; init; }
+    internal Func<IReadOnlyCollection<ulong>>? ConnectedAddresses { get; init; }
+    internal Func<ulong, string?>? ConnectedDeviceName { get; init; }
+    internal Func<ulong, (ushort VendorId, ushort ProductId)?>? ConsumerControlIdentity { get; init; }
+
+    public ObservableCollection<MediaKeyRemoteItem> MediaKeyRemotes { get; } = [];
+
+    public bool ShowMediaKeyCard => MediaKeyRemotes.Count > 0;
+
+    [ObservableProperty]
+    private string _mediaKeyMessage = string.Empty;
+
+    private bool _isRefreshingMediaKey;
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(DriverStatusBadgeText))]
     [NotifyPropertyChangedFor(nameof(DriverStatusBadgeColor))]
@@ -1012,6 +1027,7 @@ public partial class EnvironmentViewModel : ObservableObject
 
         ApplyDriverStatus();
         RefreshBthPortRegistryStatus();
+        RefreshMediaKeyDevices();
         if (_isRefreshingDriverStatus) return;
         _isRefreshingDriverStatus = true;
 
@@ -1027,6 +1043,66 @@ public partial class EnvironmentViewModel : ObservableObject
                 ApplyDriverStatus();
             });
         });
+    }
+
+    internal void RefreshMediaKeyDevices()
+    {
+        if (_isRefreshingMediaKey) return;
+        _isRefreshingMediaKey = true;
+        _ = Task.Run(() =>
+        {
+            try { RefreshMediaKeyDevicesCore(); }
+            finally { RunOnUiThread(() => _isRefreshingMediaKey = false); }
+        });
+    }
+
+    internal void RefreshMediaKeyDevicesCore()
+    {
+        var service = ConsumerControlService;
+        var addresses = ConnectedAddresses?.Invoke();
+        var items = new List<MediaKeyRemoteItem>();
+        if (service is not null && addresses is not null)
+        {
+            foreach (ulong address in addresses)
+            {
+                var identity = ConsumerControlIdentity?.Invoke(address);
+                if (identity is null) continue;
+                foreach (var device in service.Find(address, identity.Value.VendorId, identity.Value.ProductId))
+                {
+                    items.Add(new MediaKeyRemoteItem(
+                        ConnectedDeviceName?.Invoke(address) ?? address.ToString("X12"), device));
+                }
+            }
+        }
+
+        RunOnUiThread(() =>
+        {
+            MediaKeyRemotes.Clear();
+            foreach (var item in items) MediaKeyRemotes.Add(item);
+            OnPropertyChanged(nameof(ShowMediaKeyCard));
+        });
+    }
+
+    [RelayCommand]
+    private async Task ToggleMediaKeysAsync(MediaKeyRemoteItem? item)
+    {
+        if (item is null) return;
+        if (!_isAdministrator())
+        {
+            MediaKeyMessage = AppLocalization.Get("Env_MediaKey_NeedAdmin");
+            return;
+        }
+        if (ConsumerControlService is null) return;
+
+        bool disabling = !item.IsDisabled;
+        item.IsBusy = true;
+        MediaKeyMessage = string.Empty;
+        bool success = await Task.Run(() => ConsumerControlService.SetDisabled(item.DevicePath, disabling)).ConfigureAwait(true);
+        item.IsBusy = false;
+        MediaKeyMessage = AppLocalization.Get(success
+            ? disabling ? "Env_MediaKey_Disabled" : "Env_MediaKey_Enabled"
+            : "Env_MediaKey_Failed");
+        RefreshMediaKeyDevices();
     }
 
     private static void RunOnUiThread(Action action)
@@ -1066,6 +1142,35 @@ public partial class EnvironmentViewModel : ObservableObject
     }
 
     internal void RefreshLocalization() => ApplyDriverStatus();
+}
+
+public sealed partial class MediaKeyRemoteItem : ObservableObject
+{
+    public MediaKeyRemoteItem(string name, ConsumerControlDevice device)
+    {
+        Name = name;
+        DevicePath = device.DevicePath;
+        IsDisabled = device.IsDisabled;
+    }
+
+    public string Name { get; }
+    public string DevicePath { get; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusText))]
+    [NotifyPropertyChangedFor(nameof(ButtonText))]
+    private bool _isDisabled;
+
+    [ObservableProperty]
+    private bool _isBusy;
+
+    public string StatusText => IsDisabled
+        ? AppLocalization.Get("Env_MediaKey_Status_Disabled")
+        : AppLocalization.Get("Env_MediaKey_Status_Enabled");
+
+    public string ButtonText => IsDisabled
+        ? AppLocalization.Get("Env_MediaKey_Enable")
+        : AppLocalization.Get("Env_MediaKey_Disable");
 }
 
 public partial class SettingsViewModel : ObservableObject

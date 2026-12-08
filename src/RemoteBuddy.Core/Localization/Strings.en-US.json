@@ -222,6 +222,18 @@
   "Env_Etw_Desc_Failed": "Supplementary button capture is not ready. Click \"Refresh Status\" to retry.",
   "Env_Etw_Desc_Idle": "ETW button capture has not started.",
 
+  "Env_MediaKey_Title": "System Default Media Keys",
+  "Env_MediaKey_Intro": "Windows handles HID media buttons from a remote natively (for example volume up/down and play/pause). Consumer Control usage 0x78 is treated as a camera toggle.",
+  "Env_MediaKey_Warning": "Disabling it also stops the remote's native volume and playback keys; Remote Buddy mappings and voice input are unaffected. This is a system-wide setting and persists after a reboot.",
+  "Env_MediaKey_Status_Enabled": "Default mapping: enabled",
+  "Env_MediaKey_Status_Disabled": "Default mapping: disabled",
+  "Env_MediaKey_Disable": "Disable default mapping",
+  "Env_MediaKey_Enable": "Restore default mapping",
+  "Env_MediaKey_NeedAdmin": "Administrator rights are required. Restart the app as administrator from the card above first.",
+  "Env_MediaKey_Disabled": "System default media keys are disabled for this remote.",
+  "Env_MediaKey_Enabled": "System default media keys are restored for this remote.",
+  "Env_MediaKey_Failed": "The change failed. Make sure the app is running as administrator.",
+
   "Env_BthPort_Unconfigured": "Not Configured",
   "Env_BthPort_Pending": "Pending Restart",
   "Env_BthPort_Incomplete": "Configured, capture incomplete",

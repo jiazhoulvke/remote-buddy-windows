@@ -9,6 +9,7 @@ using RemoteBuddy.App.Services;
 using RemoteBuddy.Core.Bluetooth;
 using RemoteBuddy.Core.Config;
 using RemoteBuddy.Core.Diagnostics;
+using RemoteBuddy.Core.Input;
 using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Core.Models;
 using RemoteBuddy.Core.Protocols;
@@ -513,7 +514,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         : this(configService, bluetoothManager, null) { }
 
     internal MainViewModel(ConfigService configService, IBluetoothManager bluetoothManager, Action<ConfiguredButtonAction>? executeMapping,
-        Func<IUsbKeyboardSender?>? loadUsbKeyboard = null, Func<bool>? isAdministrator = null)
+        Func<IUsbKeyboardSender?>? loadUsbKeyboard = null, Func<bool>? isAdministrator = null,
+        IConsumerControlDeviceService? consumerControlDeviceService = null)
     {
         if (isAdministrator != null) IsAdministratorForTest = isAdministrator;
         _executeMappingOverride = executeMapping;
@@ -551,9 +553,20 @@ public partial class MainViewModel : ObservableObject, IDisposable
             {
                 if (EtwCaptureStatus is EtwCaptureStatus.Failed or EtwCaptureStatus.Disconnected)
                     RetryEtwCapture();
-            }
+            },
+            ConsumerControlService = consumerControlDeviceService ?? new ConsumerControlDeviceService(),
+            ConnectedAddresses = () => _bluetoothManager.ConnectedDeviceAddresses,
+            ConnectedDeviceName = address => KnownRemotes().FirstOrDefault(d => d.BluetoothAddress == address)?.Name,
+            ConsumerControlIdentity = address => KnownRemotes()
+                .FirstOrDefault(d => d.BluetoothAddress == address)?.ModelType switch
+                {
+                    RemoteModelType.GoogleG9N9N => (G9N9NProtocol.VendorId, G9N9NProtocol.ProductId),
+                    RemoteModelType.GoogleGY3LE => (G9N9NProtocol.VendorId, G9N9NProtocol.GoogleStreamerProductId),
+                    _ => null
+                }
         };
         GeneralVm.ObservePermissionDetails(EnvironmentVm);
+        EnvironmentVm.RefreshMediaKeyDevices();
         UpdateUsbKeyboardRequirement();
         AppIntegrationVm = new AppIntegrationViewModel(_configService);
         AppIntegrationVm.SettingsChanged += CancelPendingAppFocus;
@@ -1575,6 +1588,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private void OnConnectionStatusChanged(ulong address, bool connected, string name) => RunOnUi(() =>
     {
         var (anyConnected, connectedAddresses) = UpdateConnectedDeviceName(connected, name);
+        EnvironmentVm.RefreshMediaKeyDevices();
 
         if (!connected)
         {
@@ -1857,6 +1871,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         else if (value is "Permissions" or "Environment")
         {
             EnvironmentVm.RefreshStatus();
+            EnvironmentVm.RefreshMediaKeyDevices();
         }
         else if (value is "Devices" or "Connection")
         {

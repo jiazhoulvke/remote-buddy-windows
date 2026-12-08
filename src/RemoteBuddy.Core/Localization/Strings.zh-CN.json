@@ -222,6 +222,18 @@
   "Env_Etw_Desc_Failed": "按键补充捕获未就绪。点击「刷新状态」重试。",
   "Env_Etw_Desc_Idle": "ETW 按键捕获尚未启动。",
 
+  "Env_MediaKey_Title": "系统默认媒体按键",
+  "Env_MediaKey_Intro": "Windows 会原生处理遥控器上报的 HID 媒体按键（如音量加减、播放/暂停）。其中 Consumer Control usage 0x78 会被当作摄像头切换键。",
+  "Env_MediaKey_Warning": "禁用后，该遥控器的音量、播放/暂停等系统原生媒体键也会失效；Remote Buddy 的按键映射与语音不受影响。此设置为系统级，重启电脑后仍会保留。",
+  "Env_MediaKey_Status_Enabled": "系统默认映射：启用",
+  "Env_MediaKey_Status_Disabled": "系统默认映射：已禁用",
+  "Env_MediaKey_Disable": "禁用默认映射",
+  "Env_MediaKey_Enable": "恢复默认映射",
+  "Env_MediaKey_NeedAdmin": "需要管理员权限。请先在上方以管理员身份重启应用。",
+  "Env_MediaKey_Disabled": "已禁用该遥控器的系统默认媒体按键。",
+  "Env_MediaKey_Enabled": "已恢复该遥控器的系统默认媒体按键。",
+  "Env_MediaKey_Failed": "切换失败，请确认已以管理员身份运行。",
+
   "Env_BthPort_Unconfigured": "未配置",
   "Env_BthPort_Pending": "待生效",
   "Env_BthPort_Incomplete": "已配置，补充捕获不完整",

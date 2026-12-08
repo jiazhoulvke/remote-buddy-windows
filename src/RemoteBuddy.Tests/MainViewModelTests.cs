@@ -6,7 +6,9 @@ using RemoteBuddy.App.ViewModels;
 using RemoteBuddy.Core.Bluetooth;
 using RemoteBuddy.Core.Config;
 using RemoteBuddy.Core.Diagnostics;
+using RemoteBuddy.Core.Input;
 using RemoteBuddy.Core.Integrations;
+using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Core.Models;
 using RemoteBuddy.Platform.Windows.Input;
 using Xunit;
@@ -3992,6 +3994,136 @@ public class MainViewModelTests
             Assert.Equal((ushort)0x0025, source.HidHandleStart);
             Assert.Equal((ushort)0x0050, source.HidHandleEnd);
             Assert.Equal(excluded, source.ExcludedAttributes);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    private sealed class FakeConsumerControlDeviceService : IConsumerControlDeviceService
+    {
+        public List<ConsumerControlDevice> Devices { get; } = [];
+        public int SetCalls { get; private set; }
+        public string? LastPath { get; private set; }
+        public bool LastDisabled { get; private set; }
+
+        public IReadOnlyList<ConsumerControlDevice> Find(ulong bluetoothAddress, ushort vendorId, ushort productId) => Devices;
+
+        public bool SetDisabled(string devicePath, bool disable)
+        {
+            SetCalls++;
+            LastPath = devicePath;
+            LastDisabled = disable;
+            return true;
+        }
+    }
+
+    [Fact]
+    public async Task EnvironmentVm_MediaKeyToggle_DisablesGoogleRemote()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"media-key-toggle-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var bt = new TestBluetoothManager { IsConnected = true, IsReady = true };
+            const ulong addr = 0x704F08221BC6;
+            bt.ReadyAddresses.Add(addr);
+            config.Current.Devices.Add(new RemoteDevice
+            {
+                Id = "g9",
+                Name = "Chromecast Remote",
+                BluetoothAddress = addr,
+                ModelType = RemoteModelType.GoogleG9N9N
+            });
+            config.Current.SelectedDeviceId = "g9";
+
+            var service = new FakeConsumerControlDeviceService();
+            service.Devices.Add(new ConsumerControlDevice(@"\\?\hid#vid_18d1&pid_9450#704f08221bc6&col01", IsDisabled: false));
+            using var vm = new MainViewModel(config, bt, null, isAdministrator: () => true,
+                consumerControlDeviceService: service);
+
+            vm.EnvironmentVm.RefreshMediaKeyDevicesCore();
+            var item = Assert.Single(vm.EnvironmentVm.MediaKeyRemotes);
+            Assert.Equal("Chromecast Remote", item.Name);
+            Assert.False(item.IsDisabled);
+
+            await vm.EnvironmentVm.ToggleMediaKeysCommand.ExecuteAsync(item);
+
+            Assert.Equal(1, service.SetCalls);
+            Assert.Equal(@"\\?\hid#vid_18d1&pid_9450#704f08221bc6&col01", service.LastPath);
+            Assert.True(service.LastDisabled);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task EnvironmentVm_MediaKeyToggle_RequiresAdministrator()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"media-key-admin-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var bt = new TestBluetoothManager { IsConnected = true, IsReady = true };
+            const ulong addr = 0x704F08221BC6;
+            bt.ReadyAddresses.Add(addr);
+            config.Current.Devices.Add(new RemoteDevice
+            {
+                Id = "g9",
+                Name = "Chromecast Remote",
+                BluetoothAddress = addr,
+                ModelType = RemoteModelType.GoogleG9N9N
+            });
+            config.Current.SelectedDeviceId = "g9";
+
+            var service = new FakeConsumerControlDeviceService();
+            service.Devices.Add(new ConsumerControlDevice(@"\\?\hid#vid_18d1&pid_9450#704f08221bc6&col01", IsDisabled: false));
+            using var vm = new MainViewModel(config, bt, null, isAdministrator: () => false,
+                consumerControlDeviceService: service);
+
+            vm.EnvironmentVm.RefreshMediaKeyDevicesCore();
+            var item = Assert.Single(vm.EnvironmentVm.MediaKeyRemotes);
+            await vm.EnvironmentVm.ToggleMediaKeysCommand.ExecuteAsync(item);
+
+            Assert.Equal(0, service.SetCalls);
+            Assert.Equal(AppLocalization.Get("Env_MediaKey_NeedAdmin"), vm.EnvironmentVm.MediaKeyMessage);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void EnvironmentVm_MediaKeyToggle_HidesNonGoogleRemotes()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"media-key-xiaomi-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var bt = new TestBluetoothManager { IsConnected = true, IsReady = true };
+            const ulong addr = 0xA4C138123456;
+            bt.ReadyAddresses.Add(addr);
+            config.Current.Devices.Add(new RemoteDevice
+            {
+                Id = "xiaomi",
+                Name = "Xiaomi Remote",
+                BluetoothAddress = addr,
+                ModelType = RemoteModelType.XiaomiRC003
+            });
+            config.Current.SelectedDeviceId = "xiaomi";
+
+            var service = new FakeConsumerControlDeviceService();
+            service.Devices.Add(new ConsumerControlDevice(@"\\?\hid#xiaomi", IsDisabled: false));
+            using var vm = new MainViewModel(config, bt, null, isAdministrator: () => true,
+                consumerControlDeviceService: service);
+
+            vm.EnvironmentVm.RefreshMediaKeyDevicesCore();
+
+            Assert.Empty(vm.EnvironmentVm.MediaKeyRemotes);
         }
         finally
         {
