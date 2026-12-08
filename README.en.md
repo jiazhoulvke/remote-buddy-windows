@@ -97,6 +97,27 @@ For troubleshooting (pairing issues, IME configuration, button capture details),
 
 Multi-remote coexistence with one Xiaomi `RC003` and one Google `G9N9N` connected simultaneously has been verified on Windows 11: ordinary buttons follow each remote's independent mapping while the voice channel operates on a first-come occupancy rule. See [Windows Remote Input Implementation](docs/windows-remote-input.md) (Chinese) for detailed logs and troubleshooting order.
 
+### Windows 10: Stop the Netflix button from toggling the camera
+
+On Windows 10, any button that reports HID Consumer Control usage `0x0078` (for example, the Netflix button found on many TV remotes) is treated by the system as a camera switch: one press shows "camera enabled", the next shows "camera disabled". This is not injected by Remote Buddy — it still happens when that button's mapping is set to `Disabled`.
+
+The reason is that the HID specification (HUTRR72) assigns Consumer Control usage `0x0078` the meaning **Camera Access Toggle**, and such Netflix buttons report exactly `0x0078`. Windows handles it natively like other media keys (volume, play/pause), so removing application shortcuts or Remote Buddy mappings does not change the behavior.
+
+**How to disable it (reversible)**
+
+1. Open Device Manager → **Human interface devices**.
+2. Locate the **HID-compliant consumer control device** that belongs to this remote. Several devices share the same name; right-click each → Properties → Details → **Device instance path** and confirm it contains the remote's `VID_18D1` / `PID_9450` and Bluetooth address (for example `704F08221BC6`).
+3. Right-click that device → **Disable device** and confirm.
+
+Effects:
+
+- The native media-key path is cut off, so Windows no longer processes volume, play/pause, or the camera toggle from the Netflix button.
+- Remote Buddy's ordinary-button mapping does not rely on that native path: the G9N9N is mainly captured through BthPort ETW, and after disabling the device, OK, D-pad, volume, YouTube, etc. were verified to still map correctly. The Raw Input / direct HID capture path stops receiving buttons.
+- The voice button uses ATVV / BLE GATT and is unaffected.
+- To restore, right-click the device in Device Manager → **Enable device**.
+
+> Turning off camera access under **Settings → Privacy → Camera** only prevents apps from using the camera; it does not stop this key from toggling the camera state.
+
 ---
 
 ## Supported Input Methods & Voice Tools

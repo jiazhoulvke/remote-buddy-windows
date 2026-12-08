@@ -99,9 +99,9 @@ Windows 11 已实机验证一只 RC003 与一只 G9N9N 同时连接共存：两�
 
 ### Windows 10：禁用网飞键切换摄像头
 
-在 Windows 10 上，G9N9N / GY3LE 的网飞键会被系统当成摄像头开关：按一下提示「相机已启用」，再按一下提示「相机已禁用」。这不是 Remote Buddy 注入的按键——即使把该键的映射设为 `Disabled` 也照样发生。
+在 Windows 10 上，任何上报 HID Consumer Control usage `0x0078` 的按键（例如很多电视遥控器上的网飞键）都会被系统当成摄像头开关：按一下提示「相机已启用」，再按一下提示「相机已禁用」。这不是 Remote Buddy 注入的按键——即使把该键的映射设为 `Disabled` 也照样发生。
 
-原因是 HID 规范（HUTRR72）把 Consumer Control 页的 usage `0x0078` 定义为 **Camera Access Toggle**，而遥控器网飞键上报的正是 `0x0078`。Windows 像处理音量键等媒体键一样原生处理它；排除其他应用程序或 Remote Buddy 的映射不会消除这个行为。
+原因是 HID 规范（HUTRR72）把 Consumer Control 页的 usage `0x0078` 定义为 **Camera Access Toggle**，而这类网飞键上报的正是 `0x0078`。Windows 像处理音量键等媒体键一样原生处理它；排除其他应用程序或 Remote Buddy 的映射不会消除这个行为。
 
 **禁用方法（可恢复）**
 
