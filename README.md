@@ -97,11 +97,11 @@ Remote Buddy 使用 Windows 蓝牙与输入接口采集遥控器信号，根据�
 
 Windows 11 已实机验证一只 RC003 与一只 G9N9N 同时连接共存：两只遥控器的普通键各自使用独立映射，语音通道按先行占用原则工作。详细实测记录与排查顺序见 [Windows 遥控器输入实现](docs/windows-remote-input.md)。
 
-### Windows 10：禁用网飞键切换摄像头
+### Windows 10：禁用系统默认映射的媒体按键
 
-在 Windows 10 上，任何上报 HID Consumer Control usage `0x0078` 的按键（例如很多电视遥控器上的网飞键）都会被系统当成摄像头开关：按一下提示「相机已启用」，再按一下提示「相机已禁用」。这不是 Remote Buddy 注入的按键——即使把该键的映射设为 `Disabled` 也照样发生。
+遥控器通过 HID Consumer Control 上报的媒体按键（最典型的是音量加减、播放/暂停）在 Windows 10 上由系统原生处理，就像键盘上的媒体键一样，不经过 Remote Buddy 的按键映射。
 
-原因是 HID 规范（HUTRR72）把 Consumer Control 页的 usage `0x0078` 定义为 **Camera Access Toggle**，而这类网飞键上报的正是 `0x0078`。Windows 像处理音量键等媒体键一样原生处理它；排除其他应用程序或 Remote Buddy 的映射不会消除这个行为。
+其中一个副作用是：HID 规范（HUTRR72）把 Consumer Control 页的 usage `0x0078` 定义为 **Camera Access Toggle**。当遥控器上有按键上报这个 usage 时，Windows 会切换摄像头状态，出现「相机已启用 / 相机已禁用」提示。这不是 Remote Buddy 注入的按键——即使把该键的映射设为 `Disabled`，系统级的默认处理仍然存在；卸载或关闭其他应用程序也不会消除这个行为。
 
 **禁用方法（可恢复）**
 
@@ -111,7 +111,7 @@ Windows 11 已实机验证一只 RC003 与一只 G9N9N 同时连接共存：两�
 
 效果与影响：
 
-- Windows 原生媒体键通道被切断，音量、播放/暂停和网飞键的摄像头切换不再被系统处理。
+- Windows 原生媒体键通道被切断：音量、播放/暂停等系统默认映射按键不再生效，由 `0x0078` 触发的摄像头切换也随之关闭。
 - Remote Buddy 的普通键映射不依赖这条原生通道：G9N9N 主要走 BthPort ETW，实测禁用后 Ok、方向键、音量键、YouTube 等仍可正常映射；Raw Input / 直接 HID 这条采集路径会停止收到按键。
 - 语音键走 ATVV / BLE GATT，不受影响。
 - 需要恢复时，在设备管理器中右键该设备 → **启用设备**即可。

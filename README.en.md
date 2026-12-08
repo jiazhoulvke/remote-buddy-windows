@@ -97,11 +97,11 @@ For troubleshooting (pairing issues, IME configuration, button capture details),
 
 Multi-remote coexistence with one Xiaomi `RC003` and one Google `G9N9N` connected simultaneously has been verified on Windows 11: ordinary buttons follow each remote's independent mapping while the voice channel operates on a first-come occupancy rule. See [Windows Remote Input Implementation](docs/windows-remote-input.md) (Chinese) for detailed logs and troubleshooting order.
 
-### Windows 10: Stop the Netflix button from toggling the camera
+### Windows 10: Disable system-mapped media keys
 
-On Windows 10, any button that reports HID Consumer Control usage `0x0078` (for example, the Netflix button found on many TV remotes) is treated by the system as a camera switch: one press shows "camera enabled", the next shows "camera disabled". This is not injected by Remote Buddy — it still happens when that button's mapping is set to `Disabled`.
+Media buttons reported through HID Consumer Control (most commonly volume up/down and play/pause) are handled natively by Windows 10, just like the media keys on a keyboard, and bypass Remote Buddy's button mappings.
 
-The reason is that the HID specification (HUTRR72) assigns Consumer Control usage `0x0078` the meaning **Camera Access Toggle**, and such Netflix buttons report exactly `0x0078`. Windows handles it natively like other media keys (volume, play/pause), so removing application shortcuts or Remote Buddy mappings does not change the behavior.
+One consequence: the HID specification (HUTRR72) assigns Consumer Control usage `0x0078` the meaning **Camera Access Toggle**. When a remote button reports this usage, Windows toggles the camera state and shows a "camera enabled / camera disabled" prompt. This is not injected by Remote Buddy — it still happens when that button's mapping is set to `Disabled`, and removing application shortcuts does not change the behavior.
 
 **How to disable it (reversible)**
 
@@ -111,7 +111,7 @@ The reason is that the HID specification (HUTRR72) assigns Consumer Control usag
 
 Effects:
 
-- The native media-key path is cut off, so Windows no longer processes volume, play/pause, or the camera toggle from the Netflix button.
+- The native media-key path is cut off: system-mapped keys such as volume and play/pause no longer work, and the camera toggle triggered by `0x0078` is disabled as well.
 - Remote Buddy's ordinary-button mapping does not rely on that native path: the G9N9N is mainly captured through BthPort ETW, and after disabling the device, OK, D-pad, volume, YouTube, etc. were verified to still map correctly. The Raw Input / direct HID capture path stops receiving buttons.
 - The voice button uses ATVV / BLE GATT and is unaffected.
 - To restore, right-click the device in Device Manager → **Enable device**.
