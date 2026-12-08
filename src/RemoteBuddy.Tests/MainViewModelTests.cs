@@ -2118,6 +2118,133 @@ public class MainViewModelTests
         }
     }
 
+    private static MainViewModel CreateDelayedEchoViewModel(
+        string path, ulong address, RemoteButton button, string text, List<string?> executed)
+    {
+        var config = new ConfigService(path);
+        var bluetooth = new TestBluetoothManager { IsConnected = true, IsReady = true };
+        bluetooth.ReadyAddresses.Add(address);
+        var device = new RemoteDevice
+        {
+            Id = "g9",
+            BluetoothAddress = address,
+            Name = "Chromecast Remote",
+            ModelType = RemoteModelType.GoogleG9N9N,
+            Mappings =
+            [
+                new ButtonMapping
+                {
+                    Button = button,
+                    SingleClick = new ConfiguredButtonAction { Action = ButtonAction.TextSnippet, Text = text }
+                }
+            ]
+        };
+        config.Current.Devices.Add(device);
+        config.Current.SelectedDeviceId = device.Id;
+        return new MainViewModel(config, bluetooth, a => executed.Add(a.Text))
+        {
+            CrossSourceDuplicateWindowMsForTest = 5_000
+        };
+    }
+
+    [Theory]
+    [InlineData(RemoteButton.Home, "home")]
+    [InlineData(RemoteButton.Down, "down")]
+    public void HandleDeviceButton_DelayedCrossSourceEcho_ExecutesOnlyOnce(RemoteButton button, string text)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"dedup-lag-{Guid.NewGuid():N}.json");
+        try
+        {
+            const ulong addr = 0x4754514C6FCC;
+            var executed = new List<string?>();
+            using var vm = CreateDelayedEchoViewModel(path, addr, button, text, executed);
+            long tick = 1_000;
+            vm.TickCountForTest = () => tick;
+
+            vm.HandleDeviceButton(addr, button, true, MainViewModel.InputSource.RawInput);
+            tick += 50;
+            vm.HandleDeviceButton(addr, button, false, MainViewModel.InputSource.RawInput);
+            tick += 200;
+            // ETW mirror of the same press arrives long after the 150 ms window.
+            vm.HandleDeviceButton(addr, button, true, MainViewModel.InputSource.Etw);
+            tick += 10;
+            vm.HandleDeviceButton(addr, button, false, MainViewModel.InputSource.Etw);
+
+            Assert.Equal([text], executed);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void HandleDeviceButton_DelayedEchoDoesNotSwallowNextPressFromEchoSource()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"dedup-lag-next-{Guid.NewGuid():N}.json");
+        try
+        {
+            const ulong addr = 0x4754514C6FCC;
+            var executed = new List<string?>();
+            using var vm = CreateDelayedEchoViewModel(path, addr, RemoteButton.Home, "home", executed);
+            long tick = 1_000;
+            vm.TickCountForTest = () => tick;
+
+            vm.HandleDeviceButton(addr, RemoteButton.Home, true, MainViewModel.InputSource.RawInput);
+            tick += 50;
+            vm.HandleDeviceButton(addr, RemoteButton.Home, false, MainViewModel.InputSource.RawInput);
+            tick += 200;
+            // Delayed copy of the first press: must be dropped.
+            vm.HandleDeviceButton(addr, RemoteButton.Home, true, MainViewModel.InputSource.Etw);
+            tick += 10;
+            vm.HandleDeviceButton(addr, RemoteButton.Home, false, MainViewModel.InputSource.Etw);
+            tick += 200;
+            // A genuine second press from the same source that just echoed: must fire.
+            vm.HandleDeviceButton(addr, RemoteButton.Home, true, MainViewModel.InputSource.Etw);
+            tick += 10;
+            vm.HandleDeviceButton(addr, RemoteButton.Home, false, MainViewModel.InputSource.Etw);
+
+            Assert.Equal(["home", "home"], executed);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void HandleDeviceButton_EdgesDroppedByLogicalStateStillMarkSourceAsSeen()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"dedup-held-{Guid.NewGuid():N}.json");
+        try
+        {
+            const ulong addr = 0x4754514C6FCC;
+            var executed = new List<string?>();
+            using var vm = CreateDelayedEchoViewModel(path, addr, RemoteButton.Home, "home", executed);
+            long tick = 1_000;
+            vm.TickCountForTest = () => tick;
+
+            vm.HandleDeviceButton(addr, RemoteButton.Home, true, MainViewModel.InputSource.RawInput);
+            tick += 200;
+            // Long hold: ETW's down arrives while the key is still logically down and
+            // is dropped by the duplicate-edge check, but must still be recorded.
+            vm.HandleDeviceButton(addr, RemoteButton.Home, true, MainViewModel.InputSource.Etw);
+            vm.HandleDeviceButton(addr, RemoteButton.Home, false, MainViewModel.InputSource.RawInput);
+            tick += 10;
+            vm.HandleDeviceButton(addr, RemoteButton.Home, false, MainViewModel.InputSource.Etw);
+            tick += 10;
+            // Genuine next press from ETW must not be mistaken for the old echo.
+            vm.HandleDeviceButton(addr, RemoteButton.Home, true, MainViewModel.InputSource.Etw);
+            vm.HandleDeviceButton(addr, RemoteButton.Home, false, MainViewModel.InputSource.Etw);
+
+            Assert.Equal(["home", "home"], executed);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
     [Fact]
     public void HandleDeviceButton_CrossButtonInterleave_DedupsBothButtonsWithoutClobbering()
     {

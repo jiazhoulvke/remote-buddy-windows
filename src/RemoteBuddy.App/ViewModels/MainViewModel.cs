@@ -80,6 +80,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
     internal enum InputSource { Direct, RawInput, HidReader, Etw }
 
     private const int DirectPassthroughWatchdogMilliseconds = 60_000;
+    // ETW reports for the same physical press can trail Raw Input / HID by over 150 ms
+    // (kernel trace latency plus UI dispatch). Keep the cross-source dedup window wide
+    // enough to catch the delayed copy without touching same-source repeated presses.
+    private const int CrossSourceDuplicateWindowMilliseconds = 300;
+    // Raw Input and HID reports of one press arrive within a few milliseconds of
+    // each other; only the ETW mirror needs the wider window.
+    private const int PrimarySourceDuplicateWindowMilliseconds = 150;
 
     private sealed class HeldDirectPassthrough(
         ulong address,
@@ -113,6 +120,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private readonly Dictionary<ulong, RemoteButtonGestures> _gestures = new();
     private readonly Dictionary<ulong, Dictionary<(RemoteButton Button, bool Down), (long Time, InputSource Source)>> _dedup = new();
+    private readonly Dictionary<(ulong Address, RemoteButton Button, InputSource Source), (long DownTime, long UpTime)> _buttonSourceEdges = new();
     private readonly Dictionary<(ulong Address, RemoteButton Button), bool> _buttonLogicalDown = new();
     private readonly Dictionary<(ulong Address, RemoteButton Button), HeldDirectPassthrough> _heldDirectPassthrough = new();
     private readonly CommonPhraseStore _commonPhraseStore;
@@ -161,12 +169,15 @@ public partial class MainViewModel : ObservableObject, IDisposable
     internal Func<DirectPassthroughRepeatTiming?> DirectPassthroughRepeatTimingForTest { get; set; } =
         NativeInputSender.GetSystemDirectPassthroughRepeatTiming;
     internal Func<ForegroundApplication?> CaptureForegroundApplicationForTest { get; set; } = ForegroundApplication.Capture;
+    internal int CrossSourceDuplicateWindowMsForTest { get; set; } = CrossSourceDuplicateWindowMilliseconds;
+    internal Func<long> TickCountForTest { get; set; } = static () => Environment.TickCount64;
 
     private void ResetGestures()
     {
         foreach (var gestures in _gestures.Values) gestures.Reset();
         _gestures.Clear();
         _dedup.Clear();
+        _buttonSourceEdges.Clear();
         _buttonLogicalDown.Clear();
         ReleaseHeldDirectPassthrough(null);
     }
@@ -175,6 +186,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         if (_gestures.Remove(address, out var gestures)) gestures.Reset();
         _dedup.Remove(address);
+        foreach (var key in _buttonSourceEdges.Keys.Where(k => k.Address == address).ToArray())
+            _buttonSourceEdges.Remove(key);
         foreach (var key in _buttonLogicalDown.Keys.Where(k => k.Address == address).ToArray())
             _buttonLogicalDown.Remove(key);
         ReleaseHeldDirectPassthrough(address);
@@ -2103,27 +2116,57 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 (WizardStep.AudioTest or WizardStep.TranscriptionVerify)) return;
         }
 
-        long now = Environment.TickCount64;
+        long now = TickCountForTest();
         if (!_dedup.TryGetValue(address, out var deviceDedup))
         {
             deviceDedup = new Dictionary<(RemoteButton, bool), (long, InputSource)>();
             _dedup[address] = deviceDedup;
         }
+        // Record every edge from every source, including ones that are dropped as
+        // duplicate edges below. sourceHasNewerPress relies on this history to tell
+        // a delayed mirror apart from a genuine next press of the same source.
+        var sourceKey = (address, button, source);
+        _buttonSourceEdges.TryGetValue(sourceKey, out var previousSourceEdges);
+        var sourceEdges = previousSourceEdges;
+        if (isDown) sourceEdges.DownTime = now; else sourceEdges.UpTime = now;
+        _buttonSourceEdges[sourceKey] = sourceEdges;
+
         bool wasDown = _buttonLogicalDown.GetValueOrDefault((address, button), false);
         if (wasDown == isDown)
         {
             LogButtonRoute("duplicate edge");
             return;
         }
-        // Duplicate reports can arrive as a complete second burst after the first
-        // source has released. Filter that second press, but every accepted press
-        // must be allowed to end even when only a different source sees its release.
-        if (isDown && !ButtonActionCatalog.IsDirectional(button) &&
-            deviceDedup.TryGetValue((button, true), out var last) &&
-            last.Source != source && now - last.Time < 150)
+
+        // The same physical press is reported by several capture paths. ETW can lag
+        // Raw Input / HID by 100-220 ms (plus UI dispatch), so a short down-to-down
+        // window let the trailing copy execute the mapping a second time. Filter an
+        // overlapping burst and a delayed copy that arrives after another source
+        // released the button, unless this source has already reported an edge for
+        // a newer press of its own (then it is a genuine new press).
+        // Directional keys normally keep cross-source edges (a real second press may
+        // come from another source), but on the verified Google models ETW is the
+        // lagging mirror, so its delayed copy is filtered there too.
+        if (isDown && (!ButtonActionCatalog.IsDirectional(button) || source == InputSource.Etw))
         {
-            LogButtonRoute("duplicate press from another input source");
-            return;
+            deviceDedup.TryGetValue((button, true), out var lastDown);
+            deviceDedup.TryGetValue((button, false), out var lastUp);
+            bool sourceHasNewerPress =
+                lastDown.Time != 0 &&
+                (previousSourceEdges.DownTime > lastDown.Time || previousSourceEdges.UpTime > lastDown.Time);
+            int duplicateWindow = source == InputSource.Etw
+                ? CrossSourceDuplicateWindowMsForTest
+                : Math.Min(CrossSourceDuplicateWindowMsForTest, PrimarySourceDuplicateWindowMilliseconds);
+            bool duplicateDown =
+                lastDown.Time != 0 && lastDown.Source != source && !sourceHasNewerPress &&
+                (now - lastDown.Time < duplicateWindow ||
+                 (lastUp.Time != 0 && lastUp.Source != source &&
+                  now - lastUp.Time < duplicateWindow));
+            if (duplicateDown)
+            {
+                LogButtonRoute("duplicate press from another input source");
+                return;
+            }
         }
         deviceDedup[(button, isDown)] = (now, source);
         _buttonLogicalDown[(address, button)] = isDown;
