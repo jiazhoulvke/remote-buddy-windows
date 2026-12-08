@@ -105,6 +105,16 @@ One consequence: the HID specification (HUTRR72) assigns Consumer Control usage 
 
 **How to disable it (reversible)**
 
+Remote Buddy's **Permissions and Drivers** page includes a **System Default Media Keys** card that turns the manual procedure above into an in-app switch:
+
+- It only lists connected Google remotes (G9N9N / GY3LE). Xiaomi and T1 remotes rely on Raw Input and are excluded because disabling their consumer interface would drop button events.
+- Each remote shows whether the default mapping is enabled or disabled, with a **Disable default mapping / Restore default mapping** button — no Device Manager required.
+- Changing the state requires administrator rights. When the app is not elevated, the card tells you to use the **Restart as administrator** button above.
+- The card refreshes on connection changes, when the page is opened, and when you click **Refresh Status**; it also recognizes devices that were already disabled in Device Manager.
+- The state is stored on the Windows device node, so it is system-wide and persistent across reboots and other applications.
+
+Manual steps:
+
 1. Open Device Manager → **Human interface devices**.
 2. Locate the **HID-compliant consumer control device** that belongs to this remote. Several devices share the same name; right-click each → Properties → Details → **Device instance path** and confirm it contains the remote's `VID_18D1` / `PID_9450` and Bluetooth address (for example `704F08221BC6`).
 3. Right-click that device → **Disable device** and confirm.
